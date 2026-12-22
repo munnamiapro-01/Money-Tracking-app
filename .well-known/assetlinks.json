@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.munnamiapro_01.twa",
+        "sha256_cert_fingerprints": ["71:F3:3D:E4:97:0C:17:E8:B8:D0:B0:1F:DD:8F:26:88:85:94:9E:46:0A:CA:6D:B4:CD:E3:83:4E:F0:F1:26:CA"]
+      }
+    }]
