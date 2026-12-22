@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+
+	<link rel="manifest" href="manifest.json" />
+	<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');</script>
+
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Munna Money Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Plus Jakarta Sans', 'system-ui', 'sans-serif'] },
+          colors: { limeAccent: '#BEF264' }
+        }
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+      transition: background 0.25s ease, color 0.25s ease;
+    }
+
+    .dark body { background: #090D16; color: #F1F5F9; }
+    .light body { background: #F4F5F7; color: #0F172A; }
+
+    .surface {
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+    .dark .surface {
+      background: rgba(255, 255, 255, 0.045);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+    }
+    .light .surface {
+      background: rgba(255, 255, 255, 0.86);
+      border: 1px solid rgba(15, 23, 42, 0.09);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+
+    .dark .surface-card {
+      background: rgba(16, 22, 36, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+    }
+    .light .surface-card {
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid rgba(15, 23, 42, 0.09);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      box-shadow: 0 6px 24px rgba(15, 23, 42, 0.04);
+    }
+
+    .dark .sheet-panel {
+      background: rgba(12, 17, 29, 0.95);
+      backdrop-filter: blur(32px);
+      -webkit-backdrop-filter: blur(32px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .light .sheet-panel {
+      background: rgba(248, 250, 252, 0.97);
+      color: #0F172A;
+      backdrop-filter: blur(32px);
+      -webkit-backdrop-filter: blur(32px);
+      border: 1px solid rgba(15, 23, 42, 0.12);
+    }
+
+    .active-day-pill {
+      background: #BEF264 !important;
+      color: #090D16 !important;
+      font-weight: 700;
+      border: 1px solid #BEF264 !important;
+    }
+
+    .pill-cat {
+      background: rgba(148, 163, 184, 0.14);
+      color: #E2E8F0;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+    }
+    .light .pill-cat {
+      background: #F1F5F9;
+      color: #334155;
+      border: 1px solid #CBD5E1;
+    }
+
+    .pill-sub {
+      background: transparent;
+      color: #94A3B8;
+      border: 1px solid rgba(148, 163, 184, 0.26);
+    }
+    .light .pill-sub {
+      background: #FFFFFF;
+      color: #475569;
+      border: 1px solid #CBD5E1;
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .balance-drawer {
+      max-width: 0; opacity: 0; overflow: hidden; padding-left: 0; padding-right: 0;
+      transition: max-width 0.3s ease, opacity 0.2s ease, padding 0.25s ease;
+    }
+    .balance-drawer.open { max-width: 170px; opacity: 1; padding-left: 14px; padding-right: 10px; }
+
+    .sheet-backdrop {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      backdrop-filter: blur(0px);
+      -webkit-backdrop-filter: blur(0px);
+      transition: opacity 0.2s ease, visibility 0.2s ease, backdrop-filter 0.22s ease;
+    }
+    .sheet-backdrop.open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+    .sheet-panel {
+      position: relative;
+      z-index: 2;
+      transform: translateY(100%);
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .sheet-backdrop.open .sheet-panel { transform: translateY(0); }
+
+    .saved-overlay {
+      opacity: 0;
+      pointer-events: none;
+      transform: scale(0.9);
+      transition: opacity 0.2s ease, transform 0.22s ease;
+    }
+    .saved-overlay.show { opacity: 1; transform: scale(1); }
+  </style>
+</head>
+<body class="relative">
+  <main class="relative z-10 mx-auto max-w-md px-4 pt-5 pb-8 flex flex-col gap-3.5">
+    <!-- 1. Header -->
+    <header class="flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <p id="currentMonthLabel" class="text-[11px] font-semibold tracking-widest uppercase text-slate-500 dark:text-slate-400">DECEMBER 2026</p>
+        <h1 id="greetingName" class="text-xl font-extrabold tracking-tight leading-tight truncate">Hello, User</h1>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <!-- Settings Button -->
+        <button id="settingsBtn" aria-label="Settings" class="surface w-9 h-9 rounded-full flex items-center justify-center active:scale-95 transition">
+          <svg class="w-4 h-4 text-slate-700 dark:text-slate-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+          </svg>
+        </button>
+
+        <!-- Theme Toggle -->
+        <button id="themeToggleBtn" aria-label="Toggle theme" class="surface w-9 h-9 rounded-full flex items-center justify-center active:scale-95 transition">
+          <svg id="themeIconSun" class="w-4 h-4 text-slate-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/>
+          </svg>
+          <svg id="themeIconMoon" class="w-4 h-4 text-slate-700 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>
+          </svg>
+        </button>
+
+        <!-- Balance + Profile Avatar -->
+        <div class="flex items-center rounded-full surface p-1">
+          <div id="balanceDrawer" class="balance-drawer whitespace-nowrap flex flex-col justify-center">
+            <span class="text-[9px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold leading-none">Balance</span>
+            <span id="balanceAmount" class="text-sm font-extrabold text-slate-900 dark:text-limeAccent leading-tight">45,000</span>
+          </div>
+          <button id="profileBalanceBtn" aria-label="Toggle balance" class="w-9 h-9 rounded-full ring-1 ring-slate-400/40 dark:ring-white/20 overflow-hidden shrink-0 active:scale-95 transition bg-slate-800 flex items-center justify-center">
+            <img id="headerAvatarImg" class="w-full h-full object-cover hidden" alt="Profile" />
+            <svg id="headerAvatarSvg" viewBox="0 0 64 64" class="w-full h-full">
+              <rect width="64" height="64" fill="#1E293B"/>
+              <path d="M10 64c2-14 10-20 22-20s20 6 22 20H10z" fill="#0F172A"/>
+              <path d="M26 44l6 11 6-11H26z" fill="#F8FAFC"/>
+              <path d="M30 47l2 14 2-14-2-3-2 3z" fill="#475569"/>
+              <rect x="27" y="34" width="10" height="11" rx="5" fill="#F1C27D"/>
+              <circle cx="32" cy="26" r="12" fill="#F1C27D"/>
+              <path d="M20 24c0-9 5-14 12-14s12 5 12 14c-3-4-7-6-12-6s-9 2-12 6z" fill="#1E1B18"/>
+              <circle cx="27.5" cy="27" r="1.5" fill="#0F172A"/>
+              <circle cx="36.5" cy="27" r="1.5" fill="#0F172A"/>
+              <path d="M28 32c2.2 2 5.8 2 8 0" stroke="#9A3412" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 2. Day Selector Bar -->
+    <section id="dayBar" class="flex items-center gap-2 overflow-x-auto no-scrollbar py-1"></section>
+
+    <!-- 3. Input Form -->
+    <section class="flex flex-col gap-2.5">
+      <input id="expenseTitle" type="text" placeholder="Type of Expenses"
+        class="surface w-full rounded-full px-5 py-3.5 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-400 dark:focus:ring-limeAccent/70" />
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <input id="expenseAmount" type="number" inputmode="decimal" placeholder="Amount"
+          class="surface w-full rounded-full px-5 py-3.5 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-400 dark:focus:ring-limeAccent/70" />
+
+        <button id="categoryPickerBtn" type="button"
+          class="surface w-full rounded-full px-3.5 py-2.5 text-sm font-medium flex items-center justify-between gap-2 active:scale-[0.98] transition">
+          <span class="flex items-center gap-2 truncate">
+            <span id="categoryPickerIcon" class="w-7 h-7 rounded-full bg-slate-500/15 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
+            </span>
+            <span id="categoryPickerLabel" class="truncate text-slate-500 dark:text-slate-400">Category</span>
+          </span>
+          <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <button id="subCategoryPickerBtn" type="button"
+          class="surface w-full rounded-full px-3.5 py-2.5 text-sm font-medium flex items-center justify-between gap-2 active:scale-[0.98] transition">
+          <span class="flex items-center gap-2 truncate">
+            <span id="subCategoryPickerIcon" class="w-7 h-7 rounded-full bg-slate-500/15 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5a2 2 0 011.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z"/></svg>
+            </span>
+            <span id="subCategoryPickerLabel" class="truncate text-slate-500 dark:text-slate-400">Sub category</span>
+          </span>
+          <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+
+        <button id="submitBtn" type="button"
+          class="w-full rounded-full bg-slate-900 dark:bg-white/10 border border-slate-900 dark:border-white/20 px-5 py-2.5 flex items-center justify-between text-white font-bold text-sm active:scale-[0.98] transition">
+          <span>Submit</span>
+          <span class="w-8 h-8 rounded-full bg-limeAccent text-slate-950 flex items-center justify-center">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+          </span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 4. Recent Expenses List Card -->
+    <section class="surface-card rounded-[24px] p-5">
+      <div class="flex items-start justify-between mb-3">
+        <div>
+          <h2 class="text-base font-extrabold tracking-tight">Recent Expenses</h2>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">Latest 5 entries</p>
+        </div>
+        <button id="viewAllMonthBtn" aria-label="View entire month"
+          class="w-9 h-9 rounded-full bg-transparent border border-slate-400/30 dark:border-white/15 text-slate-700 dark:text-slate-200 flex items-center justify-center active:scale-95 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+          </svg>
+        </button>
+      </div>
+      <ul id="recentExpensesList" class="space-y-2 text-[13px] font-medium"></ul>
+    </section>
+
+    <!-- 5. Category Breakdown Cards -->
+    <section class="grid grid-cols-2 gap-2.5">
+      <div id="catCard0" class="surface rounded-[24px] p-4 flex flex-col justify-between min-h-[138px] cursor-pointer active:scale-[0.98] transition">
+        <div class="flex items-center justify-between gap-1">
+          <span id="catTitle0" class="text-xs font-bold truncate text-slate-700 dark:text-slate-200">Badly Needed</span>
+          <button id="catCycle0" type="button" class="w-7 h-7 rounded-full bg-limeAccent text-slate-950 flex items-center justify-center shrink-0 active:scale-90 transition">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></svg>
+          </button>
+        </div>
+        <div>
+          <p id="catAmount0" class="text-2xl font-extrabold tracking-tight">0</p>
+          <p id="catPercent0" class="text-xs font-bold text-slate-600 dark:text-limeAccent">0% <span class="font-normal text-slate-400">of total</span></p>
+        </div>
+      </div>
+
+      <div id="catCard1" class="surface rounded-[24px] p-4 flex flex-col justify-between min-h-[138px] cursor-pointer active:scale-[0.98] transition">
+        <div class="flex items-center justify-between gap-1">
+          <span id="catTitle1" class="text-xs font-bold truncate text-slate-700 dark:text-slate-200">Not Needed</span>
+          <button id="catCycle1" type="button" class="w-7 h-7 rounded-full bg-slate-900 dark:bg-white/15 text-white flex items-center justify-center shrink-0 active:scale-90 transition">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+        </div>
+        <div>
+          <p id="catAmount1" class="text-2xl font-extrabold tracking-tight">0</p>
+          <p id="catPercent1" class="text-xs font-bold text-slate-600 dark:text-slate-300">0% <span class="font-normal text-slate-400">of total</span></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Bottom Summary Row -->
+    <section class="grid grid-cols-[1fr_auto_1fr] gap-2 items-stretch">
+      <button id="editSalaryBtn" type="button" class="surface rounded-[20px] p-3.5 flex items-center justify-between gap-1.5 text-left active:scale-[0.98] transition">
+        <div class="min-w-0">
+          <p id="totalSalaryVal" class="text-base font-extrabold truncate">45,000</p>
+          <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate">Total Salary</p>
+        </div>
+        <span class="w-7 h-7 rounded-full bg-slate-500/10 flex items-center justify-center shrink-0">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536M4 20h4l10.232-10.232a2.5 2.5 0 00-3.536-3.536L4 16v4z"/></svg>
+        </span>
+      </button>
+
+      <button id="exportExcelBtn" type="button" class="rounded-[20px] bg-slate-900 dark:bg-white/10 border border-slate-900 dark:border-white/15 px-3.5 py-2.5 flex flex-col items-center justify-center gap-0.5 text-limeAccent active:scale-95 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
+        <span class="text-[9px] font-extrabold tracking-wider text-white">EXCEL</span>
+      </button>
+
+      <button id="totalExpensesBtn" type="button" class="surface rounded-[20px] p-3.5 flex items-center justify-between gap-1.5 text-left active:scale-[0.98] transition">
+        <div class="min-w-0">
+          <p id="totalExpensesVal" class="text-base font-extrabold text-slate-900 dark:text-limeAccent truncate">0</p>
+          <p class="text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate">Expenses</p>
+        </div>
+        <span class="w-7 h-7 rounded-full bg-slate-900 dark:bg-white/10 text-white font-bold text-xs flex items-center justify-center shrink-0">$</span>
+      </button>
+    </section>
+
+    <!-- 7. Compare Two Months / Cycles Button -->
+    <button id="compareMonthsBtn" type="button" class="surface w-full rounded-[20px] py-3 px-4 flex items-center justify-between text-xs font-bold active:scale-[0.98] transition">
+      <span class="flex items-center gap-2.5">
+        <span class="w-7 h-7 rounded-full bg-slate-500/10 flex items-center justify-center">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+        </span>
+        <span>Compare Previous & Current Cycle</span>
+      </span>
+      <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+    </button>
+  </main>
+
+  <!-- Center Popup: Saved! -->
+  <div id="savedPopup" class="fixed inset-0 z-[70] flex items-center justify-center pointer-events-none">
+    <div id="savedPopupBox" class="saved-overlay rounded-[24px] px-8 py-6 flex flex-col items-center gap-2.5 shadow-2xl border border-white/15 bg-slate-950 text-white">
+      <div class="w-12 h-12 rounded-full bg-limeAccent text-slate-950 flex items-center justify-center">
+        <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+        </svg>
+      </div>
+      <p id="savedPopupText" class="text-sm font-extrabold tracking-tight">Saved!</p>
+    </div>
+  </div>
+
+  <!-- Bottom Sheet: Profile Setup / Settings (Onboarding + Edit) -->
+  <div id="profileSheet" class="sheet-backdrop fixed inset-0 z-[65] bg-slate-950/75 flex items-end justify-center">
+    <div class="sheet-panel w-full max-w-md rounded-t-[28px] p-5 pb-7">
+      <div class="w-10 h-1 bg-slate-400/40 rounded-full mx-auto mb-4"></div>
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h3 id="profileSheetTitle" class="text-base font-extrabold">Profile & Settings</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Saved locally on your phone only</p>
+        </div>
+        <button id="closeProfileSheetBtn" onclick="closeSheet('profileSheet')" class="w-8 h-8 rounded-full bg-slate-500/15 flex items-center justify-center">✕</button>
+      </div>
+
+      <div class="flex flex-col items-center gap-3 mb-4">
+        <div class="relative w-20 h-20 rounded-full ring-2 ring-limeAccent overflow-hidden bg-slate-800 flex items-center justify-center">
+          <img id="previewAvatarImg" class="w-full h-full object-cover hidden" alt="Preview" />
+          <svg id="previewAvatarSvg" viewBox="0 0 64 64" class="w-full h-full">
+            <rect width="64" height="64" fill="#1E293B"/>
+            <path d="M10 64c2-14 10-20 22-20s20 6 22 20H10z" fill="#0F172A"/>
+            <path d="M26 44l6 11 6-11H26z" fill="#F8FAFC"/>
+            <path d="M30 47l2 14 2-14-2-3-2 3z" fill="#475569"/>
+            <rect x="27" y="34" width="10" height="11" rx="5" fill="#F1C27D"/>
+            <circle cx="32" cy="26" r="12" fill="#F1C27D"/>
+            <path d="M20 24c0-9 5-14 12-14s12 5 12 14c-3-4-7-6-12-6s-9 2-12 6z" fill="#1E1B18"/>
+            <circle cx="27.5" cy="27" r="1.5" fill="#0F172A"/>
+            <circle cx="36.5" cy="27" r="1.5" fill="#0F172A"/>
+            <path d="M28 32c2.2 2 5.8 2 8 0" stroke="#9A3412" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+          </svg>
+        </div>
+        <label class="cursor-pointer px-4 py-1.5 rounded-full bg-slate-500/15 text-xs font-bold active:scale-95 transition">
+          Choose Profile Photo
+          <input id="profilePicInput" type="file" accept="image/*" class="hidden" />
+        </label>
+      </div>
+
+      <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Your Name</label>
+      <input id="profileNameInput" type="text" placeholder="Enter your name"
+        class="surface w-full rounded-2xl px-4 py-3 text-sm font-bold mb-4 focus:outline-none focus:ring-1 focus:ring-limeAccent" />
+
+      <button id="saveProfileBtn" type="button" class="w-full rounded-full bg-limeAccent text-slate-950 py-3.5 text-sm font-extrabold active:scale-95 transition">
+        Save Profile
+      </button>
+    </div>
+  </div>
+
+  <!-- Bottom Sheet: Category Picker -->
+  <div id="categorySheet" class="sheet-backdrop fixed inset-0 z-50 bg-slate-950/65 flex items-end justify-center">
+    <div class="sheet-panel w-full max-w-md rounded-t-[28px] p-5 pb-7 max-h-[80vh] overflow-y-auto no-scrollbar">
+      <div class="w-10 h-1 bg-slate-400/40 rounded-full mx-auto mb-4"></div>
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-extrabold">Select Category</h3>
+        <button onclick="closeSheet('categorySheet')" class="w-8 h-8 rounded-full bg-slate-500/15 flex items-center justify-center">✕</button>
+      </div>
+      <div id="categoryListContainer" class="flex flex-col gap-2"></div>
+    </div>
+  </div>
+
+  <!-- Bottom Sheet: Sub Category Picker -->
+  <div id="subCategorySheet" class="sheet-backdrop fixed inset-0 z-50 bg-slate-950/65 flex items-end justify-center">
+    <div class="sheet-panel w-full max-w-md rounded-t-[28px] p-5 pb-7 max-h-[80vh] overflow-y-auto no-scrollbar">
+      <div class="w-10 h-1 bg-slate-400/40 rounded-full mx-auto mb-4"></div>
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-extrabold">Select Sub Category</h3>
+        <button onclick="closeSheet('subCategorySheet')" class="w-8 h-8 rounded-full bg-slate-500/15 flex items-center justify-center">✕</button>
+      </div>
+      <div id="subCategoryListContainer" class="flex flex-col gap-2"></div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Modal: Expense Details & Breakdown -->
+  <div id="detailsSheet" class="sheet-backdrop fixed inset-0 z-50 bg-slate-950/75 flex items-end justify-center">
+    <div class="sheet-panel w-full max-w-md h-[100dvh] rounded-none p-5 pt-6 pb-8 flex flex-col">
+      <div class="flex items-center justify-between mb-4 shrink-0">
+        <div>
+          <h3 id="detailsTitle" class="text-lg font-extrabold tracking-tight">Total Expenses Breakdown</h3>
+          <p id="detailsSubtitle" class="text-xs text-slate-500 dark:text-slate-400"></p>
+        </div>
+        <button onclick="closeSheet('detailsSheet')" class="w-9 h-9 rounded-full bg-slate-500/15 flex items-center justify-center active:scale-95 transition">✕</button>
+      </div>
+      <div class="flex-1 overflow-y-auto no-scrollbar space-y-3 pb-6">
+        <div id="detailsBreakdown" class="space-y-2 hidden"></div>
+        <div id="detailsList" class="space-y-2"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Sheet: Compare Two Cycles -->
+  <div id="compareSheet" class="sheet-backdrop fixed inset-0 z-50 bg-slate-950/65 flex items-end justify-center">
+    <div class="sheet-panel w-full max-w-md rounded-t-[28px] p-5 pb-7 max-h-[85vh] overflow-y-auto no-scrollbar">
+      <div class="w-10 h-1 bg-slate-400/40 rounded-full mx-auto mb-4"></div>
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h3 class="text-base font-extrabold">Cycle Comparison</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Current vs Previous Archived Cycle</p>
+        </div>
+        <button onclick="closeSheet('compareSheet')" class="w-8 h-8 rounded-full bg-slate-500/15 flex items-center justify-center">✕</button>
+      </div>
+      <div id="compareContent" class="space-y-3"></div>
+    </div>
+  </div>
+
+  <!-- Bottom Sheet: Update Total Salary -->
+  <div id="salarySheet" class="sheet-backdrop fixed inset-0 z-50 bg-slate-950/65 flex items-end justify-center">
+    <div class="sheet-panel w-full max-w-md rounded-t-[28px] p-5 pb-7">
+      <div class="w-10 h-1 bg-slate-400/40 rounded-full mx-auto mb-4"></div>
+      <div class="flex items-start justify-between mb-3 gap-2">
+        <div>
+          <h3 class="text-base font-extrabold">Update Total Salary</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Saving a new salary archives current records into local <strong>History</strong> automatically, then resets the active cycle.
+          </p>
+        </div>
+        <button onclick="closeSheet('salarySheet')" class="w-8 h-8 rounded-full bg-slate-500/15 flex items-center justify-center shrink-0">✕</button>
+      </div>
+      <input id="salaryInput" type="number" inputmode="decimal" placeholder="Enter new salary"
+        class="surface w-full rounded-2xl px-4 py-3.5 text-base font-bold mb-4 focus:outline-none focus:ring-1 focus:ring-slate-400 dark:focus:ring-limeAccent/70" />
+      <div class="grid grid-cols-3 gap-2">
+        <button type="button" onclick="closeSheet('salarySheet')" class="rounded-full bg-slate-500/15 py-3 text-xs font-bold active:scale-95 transition">Cancel</button>
+        <button type="button" onclick="exportToExcel()" class="rounded-full bg-slate-800 text-white py-3 text-xs font-bold active:scale-95 transition">Export Data</button>
+        <button type="button" id="saveSalaryBtn" class="rounded-full bg-limeAccent text-slate-950 py-3 text-xs font-extrabold active:scale-95 transition">Save Salary</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed top-5 left-1/2 -translate-x-1/2 z-[80] px-4 py-2 rounded-full bg-slate-950 text-white text-xs font-semibold border border-white/15 opacity-0 pointer-events-none transition-opacity duration-200"></div>
+
+  <script>
+    const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+    const CATEGORIES = [
+      { id: 'Badly Needed', label: 'Badly Needed', bar: 'bg-limeAccent', svg: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>' },
+      { id: 'Needed', label: 'Needed', bar: 'bg-slate-400', svg: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>' },
+      { id: 'Semi Needed', label: 'Semi Needed', bar: 'bg-slate-500', svg: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v18m-7-7h14M5 10l2-5 2 5M15 10l2-5 2 5"/></svg>' },
+      { id: 'Not Needed', label: 'Not Needed', bar: 'bg-slate-600', svg: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>' },
+      { id: 'Unnecessary', label: 'Unnecessary', bar: 'bg-slate-700', svg: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8V6m0 12v-2M4.93 4.93l14.14 14.14"/></svg>' },
+    ];
+
+    const SUB_CATEGORIES = [
+      { id: 'Food', label: 'Food', svg: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 3v7a4 4 0 004 4v7m0-18v7m4-7v7a4 4 0 01-4 4m8-11v18m0-18c2.2 0 4 2.2 4 5v4h-4"/></svg>' },
+      { id: 'Education', label: 'Education', svg: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z"/></svg>' },
+      { id: 'Transport', label: 'Transport', svg: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 17H3v-5l2-5h14l2 5v5h-2m-14 0a2 2 0 104 0m-4 0a2 2 0 114 0m6 0a2 2 0 104 0m-4 0a2 2 0 114 0M5 12h14"/></svg>' },
+      { id: 'Snacks', label: 'Snacks', svg: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M18 8h1a4 4 0 010 8h-1M2 8h16v9a4 4 0 01-4 4H6a4 4 0 01-4-4V8zm4-5v3m4-3v3m4-3v3"/></svg>' },
+      { id: 'Tour', label: 'Tour', svg: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="13" rx="2"/><path stroke-linecap="round" stroke-linejoin="round" d="M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2M9 11v6m6-6v6"/></svg>' },
+      { id: 'Clothing', label: 'Clothing', svg: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 4l4 3-2 4-2-1v10H8V10l-2 1-2-4 4-3a4 4 0 008 0z"/></svg>' },
+      { id: 'Accessories', label: 'Accessories', svg: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="7" y="6" width="10" height="12" rx="3"/><path stroke-linecap="round" stroke-linejoin="round" d="M9 6V3h6v3M9 21v-3h6v3M12 10v2l1.5 1"/></svg>' },
+      { id: 'Bill Pay', label: 'Bill Pay', svg: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5l-3-2-2 2-2-2-2 2-3-2V5a2 2 0 012-2h8a2 2 0 012 2v16z"/></svg>' },
+    ];
+
+    let state = {
+      userName: localStorage.getItem('mm_user_name') || '',
+      profilePic: localStorage.getItem('mm_profile_pic') || '',
+      salary: Number(localStorage.getItem('mm_salary')) || 0,
+      theme: localStorage.getItem('mm_theme') || 'dark',
+      expenses: [],
+      historyCycles: [],
+      selectedDay: new Date().toLocaleDateString('en-US', { weekday: 'long' }),
+      selectedCategory: '',
+      selectedSubCategory: '',
+      catIndex0: 0,
+      catIndex1: 3,
+    };
+
+    let tempProfilePic = '';
+    let sheetOpenedAt = 0;
+
+    function getCatBadge(catId) {
+      return `<span class="inline-flex items-center rounded-full px-2 py-0.5 text-[9.5px] font-semibold pill-cat whitespace-nowrap shrink-0">${catId || '-'}</span>`;
+    }
+    function getSubCatBadge(subId) {
+      return `<span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-medium pill-sub whitespace-nowrap shrink-0"><span class="w-1 h-1 rounded-full bg-current opacity-60"></span>${subId || '-'}</span>`;
+    }
+
+    function applyProfileUI() {
+      const displayName = state.userName.trim() || 'User';
+      document.getElementById('greetingName').textContent = `Hello, ${displayName}`;
+
+      const hImg = document.getElementById('headerAvatarImg');
+      const hSvg = document.getElementById('headerAvatarSvg');
+      const pImg = document.getElementById('previewAvatarImg');
+      const pSvg = document.getElementById('previewAvatarSvg');
+
+      if (state.profilePic) {
+        hImg.src = state.profilePic; hImg.classList.remove('hidden'); hSvg.classList.add('hidden');
+        pImg.src = state.profilePic; pImg.classList.remove('hidden'); pSvg.classList.add('hidden');
+      } else {
+        hImg.classList.add('hidden'); hSvg.classList.remove('hidden');
+        pImg.classList.add('hidden'); pSvg.classList.remove('hidden');
+      }
+    }
+
+    function resetPickers() {
+      state.selectedCategory = '';
+      state.selectedSubCategory = '';
+      const catLabel = document.getElementById('categoryPickerLabel');
+      const catIcon = document.getElementById('categoryPickerIcon');
+      catLabel.textContent = 'Category';
+      catLabel.className = 'truncate text-slate-500 dark:text-slate-400';
+      catIcon.className = 'w-7 h-7 rounded-full bg-slate-500/15 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0';
+      catIcon.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>';
+
+      const subLabel = document.getElementById('subCategoryPickerLabel');
+      const subIcon = document.getElementById('subCategoryPickerIcon');
+      subLabel.textContent = 'Sub category';
+      subLabel.className = 'truncate text-slate-500 dark:text-slate-400';
+      subIcon.className = 'w-7 h-7 rounded-full bg-slate-500/15 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0';
+      subIcon.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5a2 2 0 011.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z"/></svg>';
+      renderPickers();
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('opacity-0');
+      setTimeout(() => t.classList.add('opacity-0'), 2000);
+    }
+
+    function showSavedPopup(text = 'Saved!') {
+      const box = document.getElementById('savedPopupBox');
+      document.getElementById('savedPopupText').textContent = text;
+      box.classList.add('show');
+      setTimeout(() => box.classList.remove('show'), 1200);
+    }
+
+    function applyTheme(theme) {
+      state.theme = theme;
+      const html = document.documentElement;
+      if (theme === 'dark') {
+        html.classList.add('dark'); html.classList.remove('light');
+        document.getElementById('themeIconSun').classList.remove('hidden');
+        document.getElementById('themeIconMoon').classList.add('hidden');
+      } else {
+        html.classList.remove('dark'); html.classList.add('light');
+        document.getElementById('themeIconSun').classList.add('hidden');
+        document.getElementById('themeIconMoon').classList.remove('hidden');
+      }
+      localStorage.setItem('mm_theme', theme);
+    }
+
+    function renderDayBar() {
+      document.getElementById('dayBar').innerHTML = DAYS.map(d => `
+        <button type="button" onclick="selectDay('${d}')"
+          class="px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition active:scale-95 ${d === state.selectedDay ? 'active-day-pill' : 'surface text-slate-600 dark:text-slate-400'}">
+          ${d}
+        </button>
+      `).join('');
+    }
+    function selectDay(day) { state.selectedDay = day; renderDayBar(); }
+
+    function renderPickers() {
+      document.getElementById('categoryListContainer').innerHTML = CATEGORIES.map(c => `
+        <button type="button" onclick="pickCategory('${c.id}')"
+          class="w-full rounded-2xl px-4 py-3 surface flex items-center justify-between active:scale-[0.98] transition ${state.selectedCategory === c.id ? 'ring-1 ring-slate-900 dark:ring-limeAccent' : ''}">
+          <span class="flex items-center gap-3">
+            <span class="w-9 h-9 rounded-full bg-slate-500/15 flex items-center justify-center shrink-0">${c.svg}</span>
+            <span class="text-sm font-bold">${c.label}</span>
+          </span>
+          <span class="w-5 h-5 rounded-full border flex items-center justify-center text-xs font-bold ${state.selectedCategory === c.id ? 'border-limeAccent bg-limeAccent text-slate-950' : 'border-slate-500/50'}">
+            ${state.selectedCategory === c.id ? '✓' : ''}
+          </span>
+        </button>
+      `).join('');
+
+      document.getElementById('subCategoryListContainer').innerHTML = SUB_CATEGORIES.map(s => `
+        <button type="button" onclick="pickSubCategory('${s.id}')"
+          class="w-full rounded-2xl px-4 py-3 surface flex items-center justify-between active:scale-[0.98] transition ${state.selectedSubCategory === s.id ? 'ring-1 ring-slate-900 dark:ring-limeAccent' : ''}">
+          <span class="flex items-center gap-3">
+            <span class="w-9 h-9 rounded-full bg-slate-500/15 flex items-center justify-center shrink-0">${s.svg}</span>
+            <span class="text-sm font-bold">${s.label}</span>
+          </span>
+          <span class="w-5 h-5 rounded-full border flex items-center justify-center text-xs font-bold ${state.selectedSubCategory === s.id ? 'border-limeAccent bg-limeAccent text-slate-950' : 'border-slate-500/50'}">
+            ${state.selectedSubCategory === s.id ? '✓' : ''}
+          </span>
+        </button>
+      `).join('');
+    }
+
+    function pickCategory(id) {
+      state.selectedCategory = id;
+      const c = CATEGORIES.find(x => x.id === id);
+      const label = document.getElementById('categoryPickerLabel');
+      const iconWrap = document.getElementById('categoryPickerIcon');
+      label.textContent = c.label; label.className = 'truncate font-semibold text-slate-900 dark:text-slate-100';
+      iconWrap.className = 'w-7 h-7 rounded-full bg-limeAccent/20 text-slate-900 dark:text-limeAccent flex items-center justify-center shrink-0';
+      iconWrap.innerHTML = c.svg;
+      renderPickers(); closeSheet('categorySheet');
+    }
+
+    function pickSubCategory(id) {
+      state.selectedSubCategory = id;
+      const s = SUB_CATEGORIES.find(x => x.id === id);
+      const label = document.getElementById('subCategoryPickerLabel');
+      const iconWrap = document.getElementById('subCategoryPickerIcon');
+      label.textContent = s.label; label.className = 'truncate font-semibold text-slate-900 dark:text-slate-100';
+      iconWrap.className = 'w-7 h-7 rounded-full bg-slate-500/15 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0';
+      iconWrap.innerHTML = s.svg;
+      renderPickers(); closeSheet('subCategorySheet');
+    }
+
+    function openSheet(id) {
+      sheetOpenedAt = Date.now();
+      document.getElementById(id).classList.add('open');
+    }
+    function closeSheet(id) {
+      document.getElementById(id).classList.remove('open');
+    }
+
+    // Fixed outside-click handler
+    document.addEventListener('click', (e) => {
+      if (Date.now() - sheetOpenedAt < 120) return;
+      const openSheetEl = document.querySelector('.sheet-backdrop.open');
+      if (!openSheetEl) return;
+      if (openSheetEl.id === 'profileSheet' && !state.userName) return; // Force onboarding name first time
+      const panel = openSheetEl.querySelector('.sheet-panel');
+      if (panel && !panel.contains(e.target)) {
+        openSheetEl.classList.remove('open');
+      }
+    }, true);
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        document.querySelectorAll('.sheet-backdrop.open').forEach(s => {
+          if (s.id === 'profileSheet' && !state.userName) return;
+          s.classList.remove('open');
+        });
+      }
+    });
+
+    function fmt(num) { return Number(num || 0).toLocaleString('en-US'); }
+
+    function saveLocalData() {
+      localStorage.setItem('mm_expenses', JSON.stringify(state.expenses));
+      localStorage.setItem('mm_salary', String(state.salary));
+      localStorage.setItem('mm_history', JSON.stringify(state.historyCycles));
+    }
+
+    function renderAll() {
+      const totalExp = state.expenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+      const balance = state.salary - totalExp;
+
+      document.getElementById('balanceAmount').textContent = fmt(balance);
+      document.getElementById('totalSalaryVal').textContent = fmt(state.salary);
+      document.getElementById('totalExpensesVal').textContent = fmt(totalExp);
+
+      const recent = [...state.expenses].reverse().slice(0, 5);
+      const recentList = document.getElementById('recentExpensesList');
+      if (recent.length === 0) {
+        recentList.innerHTML = `<li class="text-slate-500 italic text-xs">No expenses recorded yet.</li>`;
+      } else {
+        recentList.innerHTML = recent.map(e => `
+          <li class="flex items-center justify-between gap-2 py-1.5 border-b border-slate-500/10 last:border-0">
+            <div class="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+              <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 shrink-0"></span>
+              <span class="truncate font-semibold text-xs">${e.title}</span>
+              ${getCatBadge(e.category)}
+              ${getSubCatBadge(e.subCategory)}
+            </div>
+            <strong class="shrink-0 text-xs text-slate-900 dark:text-limeAccent">${fmt(e.amount)} tk</strong>
+          </li>
+        `).join('');
+      }
+
+      [0, 1].forEach(slot => {
+        const cat = CATEGORIES[slot === 0 ? state.catIndex0 : state.catIndex1];
+        const sum = state.expenses.filter(e => e.category === cat.id).reduce((s, e) => s + Number(e.amount || 0), 0);
+        const pct = totalExp > 0 ? Math.round((sum / totalExp) * 100) : 0;
+        document.getElementById(`catTitle${slot}`).textContent = cat.label;
+        document.getElementById(`catAmount${slot}`).textContent = fmt(sum);
+        document.getElementById(`catPercent${slot}`).innerHTML = `${pct}% <span class="font-normal text-slate-400">of total</span>`;
+      });
+
+      renderDayBar();
+      renderPickers();
+    }
+
+    function openDetailsModal(title, items, showCategoryBars = false) {
+      document.getElementById('detailsTitle').textContent = title;
+      const total = items.reduce((s, e) => s + Number(e.amount || 0), 0);
+      document.getElementById('detailsSubtitle').textContent = `${items.length} entries • Total: ${fmt(total)} tk`;
+
+      const breakdownEl = document.getElementById('detailsBreakdown');
+      if (showCategoryBars) {
+        breakdownEl.classList.remove('hidden');
+        breakdownEl.innerHTML = CATEGORIES.map(c => {
+          const sum = items.filter(x => x.category === c.id).reduce((s, e) => s + Number(e.amount || 0), 0);
+          const pct = total > 0 ? Math.round((sum / total) * 100) : 0;
+          return `
+            <div class="surface rounded-xl p-2.5">
+              <div class="flex items-center justify-between text-xs font-bold mb-1">
+                <span>${c.label}</span>
+                <span>${fmt(sum)} tk <span class="text-slate-500 dark:text-slate-400">(${pct}%)</span></span>
+              </div>
+              <div class="w-full h-1.5 rounded-full bg-slate-500/15 overflow-hidden">
+                <div class="h-full ${c.bar} rounded-full transition-all duration-300" style="width:${pct}%"></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } else {
+        breakdownEl.classList.add('hidden');
+        breakdownEl.innerHTML = '';
+      }
+
+      const container = document.getElementById('detailsList');
+      if (items.length === 0) {
+        container.innerHTML = `<p class="text-sm text-slate-500 py-6 text-center">No records found.</p>`;
+      } else {
+        container.innerHTML = [...items].reverse().map(e => `
+          <div class="surface rounded-2xl p-3 flex items-start justify-between gap-2">
+            <div class="min-w-0 space-y-1.5">
+              <p class="text-sm font-bold truncate">${e.title}</p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">${e.date} • ${e.day}</p>
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${getCatBadge(e.category)}
+                ${getSubCatBadge(e.subCategory)}
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-sm font-extrabold text-slate-900 dark:text-limeAccent">${fmt(e.amount)} tk</span>
+              <button onclick="handleDelete('${e.id}')" class="w-7 h-7 rounded-full bg-slate-500/15 text-slate-600 dark:text-slate-300 text-xs font-bold flex items-center justify-center">✕</button>
+            </div>
+          </div>
+        `).join('');
+      }
+      openSheet('detailsSheet');
+    }
+
+    function openCompareModal() {
+      const container = document.getElementById('compareContent');
+      const curExp = state.expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
+      const curSave = state.salary - curExp;
+      const prev = state.historyCycles[0] || null;
+
+      if (!prev) {
+        container.innerHTML = `
+          <div class="surface rounded-2xl p-4 text-center space-y-1">
+            <p class="text-sm font-bold">No Previous Cycle Yet</p>
+            <p class="text-xs text-slate-500 dark:text-slate-400">When you update your salary, the current cycle is automatically archived locally so you can compare it here.</p>
+          </div>
+        `;
+        openSheet('compareSheet');
+        return;
+      }
+
+      const prevExp = prev.expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
+      const prevSave = prev.salary - prevExp;
+      const diff = curExp - prevExp;
+      const diffText = diff === 0 ? 'Same as previous' : (diff > 0 ? `+${fmt(diff)} tk more spent` : `${fmt(Math.abs(diff))} tk saved vs prev`);
+
+      container.innerHTML = `
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="surface rounded-2xl p-3">
+            <p class="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold">Previous</p>
+            <p class="text-xs font-bold truncate mb-1">${prev.label}</p>
+            <p class="text-base font-extrabold">${fmt(prevExp)} tk</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">Salary: ${fmt(prev.salary)} • Bal: ${fmt(prevSave)}</p>
+          </div>
+          <div class="surface rounded-2xl p-3 border border-limeAccent/60">
+            <p class="text-[10px] uppercase tracking-wider text-slate-600 dark:text-limeAccent font-bold">Current</p>
+            <p class="text-xs font-bold truncate mb-1">Active Cycle</p>
+            <p class="text-base font-extrabold text-slate-900 dark:text-limeAccent">${fmt(curExp)} tk</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">Salary: ${fmt(state.salary)} • Bal: ${fmt(curSave)}</p>
+          </div>
+        </div>
+        <div class="surface rounded-xl px-3 py-2 text-center text-xs font-bold">${diffText}</div>
+        <div class="space-y-2">
+          ${CATEGORIES.map(c => {
+            const pSum = prev.expenses.filter(x => x.category === c.id).reduce((s, e) => s + Number(e.amount || 0), 0);
+            const cSum = state.expenses.filter(x => x.category === c.id).reduce((s, e) => s + Number(e.amount || 0), 0);
+            const maxVal = Math.max(pSum, cSum, 1);
+            return `
+              <div class="surface rounded-xl p-2.5">
+                <div class="flex justify-between text-xs font-bold mb-1.5">
+                  <span>${c.label}</span>
+                  <span class="text-slate-500 dark:text-slate-400">${fmt(pSum)} → <strong class="text-slate-900 dark:text-limeAccent">${fmt(cSum)}</strong></span>
+                </div>
+                <div class="space-y-1">
+                  <div class="h-1.5 rounded-full bg-slate-500/40" style="width:${Math.round((pSum / maxVal) * 100)}%"></div>
+                  <div class="h-1.5 rounded-full bg-limeAccent" style="width:${Math.round((cSum / maxVal) * 100)}%"></div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+      openSheet('compareSheet');
+    }
+
+    function handleDelete(id) {
+      state.expenses = state.expenses.filter(e => String(e.id) !== String(id));
+      saveLocalData();
+      renderAll();
+      closeSheet('detailsSheet');
+      showSavedPopup('Deleted!');
+    }
+
+    function exportToExcel() {
+      if (!state.expenses.length && !state.historyCycles.length) {
+        showToast('No data to export');
+        return;
+      }
+      const wb = XLSX.utils.book_new();
+      if (state.expenses.length) {
+        const rows = state.expenses.map(e => ({
+          Date: e.date, Day: e.day, Title: e.title, Amount: Number(e.amount), Category: e.category, SubCategory: e.subCategory || '',
+        }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Current');
+      }
+      if (state.historyCycles.length) {
+        const hRows = [];
+        state.historyCycles.forEach(cy => {
+          cy.expenses.forEach(e => {
+            hRows.push({
+              Cycle: cy.label, Salary: cy.salary, Date: e.date, Day: e.day, Title: e.title, Amount: Number(e.amount), Category: e.category, SubCategory: e.subCategory || '',
+            });
+          });
+        });
+        if (hRows.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hRows), 'History');
+      }
+      const safeName = (state.userName || 'User').replace(/\s+/g, '_');
+      XLSX.writeFile(wb, `${safeName}_Expenses_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      showSavedPopup('Exported!');
+    }
+
+    // Profile / Onboarding events
+    function openProfileSheet(isOnboarding = false) {
+      document.getElementById('profileSheetTitle').textContent = isOnboarding ? 'Welcome! Setup Profile' : 'Profile & Settings';
+      document.getElementById('closeProfileSheetBtn').classList.toggle('hidden', isOnboarding);
+      document.getElementById('profileNameInput').value = state.userName;
+      tempProfilePic = state.profilePic;
+      applyProfileUI();
+      openSheet('profileSheet');
+    }
+
+    document.getElementById('settingsBtn').addEventListener('click', () => openProfileSheet(false));
+
+    document.getElementById('profilePicInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        tempProfilePic = reader.result;
+        const pImg = document.getElementById('previewAvatarImg');
+        const pSvg = document.getElementById('previewAvatarSvg');
+        pImg.src = tempProfilePic; pImg.classList.remove('hidden'); pSvg.classList.add('hidden');
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById('saveProfileBtn').addEventListener('click', () => {
+      const name = document.getElementById('profileNameInput').value.trim();
+      if (!name) { showToast('Please enter your name'); return; }
+      state.userName = name;
+      state.profilePic = tempProfilePic;
+      localStorage.setItem('mm_user_name', state.userName);
+      if (state.profilePic) localStorage.setItem('mm_profile_pic', state.profilePic);
+      applyProfileUI();
+      closeSheet('profileSheet');
+      showSavedPopup('Profile Saved!');
+    });
+
+    // Other Events
+    document.getElementById('themeToggleBtn').addEventListener('click', () => {
+      applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+    });
+    document.getElementById('profileBalanceBtn').addEventListener('click', () => {
+      document.getElementById('balanceDrawer').classList.toggle('open');
+    });
+    document.getElementById('categoryPickerBtn').addEventListener('click', () => openSheet('categorySheet'));
+    document.getElementById('subCategoryPickerBtn').addEventListener('click', () => openSheet('subCategorySheet'));
+
+    document.getElementById('submitBtn').addEventListener('click', () => {
+      const title = document.getElementById('expenseTitle').value.trim();
+      const amount = Number(document.getElementById('expenseAmount').value);
+      if (!title || !amount || amount <= 0 || !state.selectedCategory || !state.selectedSubCategory) {
+        showToast('Please fill all fields');
+        return;
+      }
+      state.expenses.push({
+        id: String(Date.now()),
+        date: new Date().toISOString().slice(0, 10),
+        day: state.selectedDay,
+        title, amount,
+        category: state.selectedCategory,
+        subCategory: state.selectedSubCategory,
+      });
+      saveLocalData();
+      document.getElementById('expenseTitle').value = '';
+      document.getElementById('expenseAmount').value = '';
+      resetPickers();
+      renderAll();
+      showSavedPopup('Saved!');
+    });
+
+    document.getElementById('viewAllMonthBtn').addEventListener('click', () => openDetailsModal('Entire Month Expenses', state.expenses, true));
+    document.getElementById('totalExpensesBtn').addEventListener('click', () => openDetailsModal('Total Expenses Breakdown', state.expenses, true));
+    document.getElementById('compareMonthsBtn').addEventListener('click', openCompareModal);
+
+    document.getElementById('catCycle0').addEventListener('click', (e) => { e.stopPropagation(); state.catIndex0 = (state.catIndex0 + 1) % CATEGORIES.length; renderAll(); });
+    document.getElementById('catCycle1').addEventListener('click', (e) => { e.stopPropagation(); state.catIndex1 = (state.catIndex1 + 1) % CATEGORIES.length; renderAll(); });
+    document.getElementById('catCard0').addEventListener('click', () => { const c = CATEGORIES[state.catIndex0]; openDetailsModal(c.label, state.expenses.filter(x => x.category === c.id), false); });
+    document.getElementById('catCard1').addEventListener('click', () => { const c = CATEGORIES[state.catIndex1]; openDetailsModal(c.label, state.expenses.filter(x => x.category === c.id), false); });
+
+    document.getElementById('editSalaryBtn').addEventListener('click', () => {
+      document.getElementById('salaryInput').value = state.salary;
+      openSheet('salarySheet');
+    });
+
+    document.getElementById('saveSalaryBtn').addEventListener('click', () => {
+      const newSal = Number(document.getElementById('salaryInput').value);
+      if (!newSal || newSal < 0) { showToast('Enter a valid salary'); return; }
+      if (state.expenses.length > 0) {
+        const now = new Date();
+        const label = `${now.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })} (${now.getDate()}/${now.getMonth()+1})`;
+        state.historyCycles.unshift({ label, salary: state.salary, expenses: [...state.expenses] });
+      }
+      state.salary = newSal;
+      state.expenses = [];
+      saveLocalData();
+      renderAll();
+      closeSheet('salarySheet');
+      showSavedPopup('Archived & Saved!');
+    });
+
+    document.getElementById('exportExcelBtn').addEventListener('click', exportToExcel);
+
+    (function init() {
+      const month = new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }).toUpperCase();
+      document.getElementById('currentMonthLabel').textContent = month;
+      applyTheme(state.theme);
+      try { state.expenses = JSON.parse(localStorage.getItem('mm_expenses')) || []; } catch (_) { state.expenses = []; }
+      try { state.historyCycles = JSON.parse(localStorage.getItem('mm_history')) || []; } catch (_) { state.historyCycles = []; }
+      applyProfileUI();
+      renderAll();
+      if (!state.userName) {
+        openProfileSheet(true);
+      }
+    })();
+  </script>
+</body>
+</html>
